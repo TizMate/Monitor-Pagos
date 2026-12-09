@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Signo pesos ($) estilizado en blanco -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M56.2,30V26H51.8V30.1C45.8,31.1 41.8,35 41.8,40.3C41.8,46.2 46.2,49.2 52.8,50.8C58.1,52.1 60.1,53.8 60.1,57C60.1,60.3 57.2,62.5 52.8,62.5C48.2,62.5 45.3,60.3 44.5,56.6L39.6,58.1C40.7,63.3 45.2,66.6 51.8,67.4V72H56.2V67.4C62.6,66.4 66.2,62.3 66.2,56.7C66.2,50.4 61.5,47.3 54.4,45.6C49.5,44.4 47.9,42.8 47.9,39.9C47.9,36.9 50.3,35 54,35C57.8,35 60.1,37 60.9,40.2L65.7,38.7C64.5,33.9 61,30.9 56.2,30Z" />
+    <!-- Check de verificación en la esquina inferior derecha -->
+    <path
+        android:fillColor="#22C55E"
+        android:pathData="M73,73m-11,0a11,11 0,1 1,22 0a11,11 0,1 1,-22 0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M70.8,77.6L66.5,73.3L68.3,71.5L70.8,74L77.5,67.3L79.3,69.1L70.8,77.6Z" />
+</vector>
