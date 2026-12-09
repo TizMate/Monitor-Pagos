@@ -1,4 +1,4 @@
-# Monitor de Pagos y Analítica Comercial (Android)
+# Monitor de Pagos y Analítica Comercial 
 
 Aplicación Android nativa (100% offline-first) construida en **Kotlin + Jetpack Compose** para verificar transferencias bancarias entrantes en tiempo real (Nequi, Bancolombia, Bre-B, Daviplata y alertas SMS) en comercios de alto flujo, prevenir estafas por comprobantes falsos o repetidos y generar analítica financiera adaptada a jornadas nocturnas.
 
