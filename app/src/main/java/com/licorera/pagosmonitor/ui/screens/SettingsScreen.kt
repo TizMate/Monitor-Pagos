@@ -6,12 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,18 +21,32 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +59,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.licorera.pagosmonitor.analytics.BusinessShiftHelper
 import com.licorera.pagosmonitor.analytics.ShiftConfig
 import com.licorera.pagosmonitor.data.RawNotificationEntity
@@ -62,16 +81,31 @@ import com.licorera.pagosmonitor.ui.theme.TextSecondary
 fun SettingsScreen(
     ttsEnabled: Boolean,
     smsEnabled: Boolean,
+    gmailNotifEnabled: Boolean,
+    isListenerConnected: Boolean,
     shiftConfig: ShiftConfig,
     rawNotifications: List<RawNotificationEntity>,
     onToggleTts: (Boolean) -> Unit,
     onToggleSms: (Boolean) -> Unit,
+    onToggleGmailNotif: (Boolean) -> Unit,
+    onForceReconnectListener: () -> Unit,
     onUpdateShiftHours: (startHour: Int, endHour: Int) -> Unit,
     onSimulatePayment: () -> Unit,
     onClearRawLogs: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var refreshTick by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val smsPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -79,7 +113,9 @@ fun SettingsScreen(
         refreshTick++
     }
 
-    val notifAccessGranted = remember(refreshTick) { isNotificationAccessGranted(context) }
+    val notifAccessGranted = remember(refreshTick, isListenerConnected) {
+        PaymentNotificationListenerService.isPermissionGranted(context)
+    }
     val batteryIgnored = remember(refreshTick) { isIgnoringBatteryOptimizations(context) }
     val smsGranted = remember(refreshTick) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) ==
@@ -109,15 +145,45 @@ fun SettingsScreen(
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Permisos del Sistema", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
 
-                PermissionRow(
-                    title = "Lectura de Notificaciones",
-                    granted = notifAccessGranted,
-                    actionLabel = "Configurar",
-                    onClick = {
-                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                        refreshTick++
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Lectura de Notificaciones", color = TextPrimary, fontSize = 15.sp)
+                        val (statusLabel, statusColor) = when {
+                            !notifAccessGranted -> "Pendiente" to AccentRed
+                            isListenerConnected -> "Activo y conectado en vivo" to AccentGreen
+                            else -> "Permiso activo · Servicio dormido" to AccentAmber
+                        }
+                        Text(
+                            text = statusLabel,
+                            color = statusColor,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                )
+                    if (notifAccessGranted && !isListenerConnected) {
+                        Button(
+                            onClick = onForceReconnectListener,
+                            colors = ButtonDefaults.buttonColors(containerColor = ActionGreenBg, contentColor = Color.White),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("Reconectar", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                refreshTick++
+                            },
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("Configurar", color = TextPrimary, fontSize = 13.sp)
+                        }
+                    }
+                }
 
                 PermissionRow(
                     title = "Batería sin restricciones",
@@ -212,6 +278,18 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Text("Capturar notificaciones de Gmail", color = TextPrimary, fontSize = 15.sp)
+                        Text("Lee avisos bancarios que llegan a la app de Gmail", color = TextSecondary, fontSize = 13.sp)
+                    }
+                    Switch(checked = gmailNotifEnabled, onCheckedChange = onToggleGmailNotif)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text("Capturar SMS bancarios", color = TextPrimary, fontSize = 15.sp)
                         Text("Útil para alertas SMS de Nequi Negocios o bancos", color = TextSecondary, fontSize = 13.sp)
                     }
@@ -278,9 +356,22 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(raw.packageName, color = TextSecondary, fontSize = 10.sp)
+                                val isBlocked = raw.packageName.startsWith("BLOQUEADO:") ||
+                                    raw.packageName.startsWith("ALERTA:")
                                 Text(
-                                    text = "${formatTimeOnly(raw.timestampMillis)} · ${if (raw.parsedAsPayment) "OK" else "Ignorada"}",
-                                    color = if (raw.parsedAsPayment) AccentGreen else AccentAmber,
+                                    text = "${formatTimeOnly(raw.timestampMillis)} · ${
+                                        when {
+                                            raw.packageName.startsWith("ALERTA:") -> "OCULTA SO"
+                                            isBlocked -> "BLOQUEADO"
+                                            raw.parsedAsPayment -> "OK"
+                                            else -> "Ignorada"
+                                        }
+                                    }",
+                                    color = when {
+                                        isBlocked -> AccentRed
+                                        raw.parsedAsPayment -> AccentGreen
+                                        else -> AccentAmber
+                                    },
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -355,12 +446,6 @@ private fun PermissionRow(
             Text(actionLabel, color = TextPrimary, fontSize = 13.sp)
         }
     }
-}
-
-private fun isNotificationAccessGranted(context: Context): Boolean {
-    val cn = ComponentName(context, PaymentNotificationListenerService::class.java)
-    val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
-    return flat?.contains(cn.flattenToString()) == true
 }
 
 private fun isIgnoringBatteryOptimizations(context: Context): Boolean {

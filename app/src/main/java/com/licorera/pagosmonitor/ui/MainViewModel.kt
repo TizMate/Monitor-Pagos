@@ -14,6 +14,7 @@ import com.licorera.pagosmonitor.data.RawNotificationEntity
 import com.licorera.pagosmonitor.data.ShiftEventEntity
 import com.licorera.pagosmonitor.parser.PaymentChannel
 import com.licorera.pagosmonitor.service.PaymentIngressProcessor
+import com.licorera.pagosmonitor.service.PaymentNotificationListenerService
 import com.licorera.pagosmonitor.service.TtsHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,6 +63,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val shiftConfig: StateFlow<ShiftConfig> = _shiftConfig
 
+    private val _gmailNotifEnabled = MutableStateFlow(prefs.isGmailNotificationEnabled)
+    val gmailNotifEnabled: StateFlow<Boolean> = _gmailNotifEnabled
+
+    val isListenerConnected: StateFlow<Boolean> = PaymentNotificationListenerService.isListenerConnected
+
+    init {
+        if (!PaymentNotificationListenerService.isListenerConnected.value) {
+            PaymentNotificationListenerService.ensureServiceBound(application, forceToggleComponent = false)
+        }
+    }
+
     private val allPayments = dao.observeAllPayments()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -95,7 +107,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     p.amount.toString().contains(numericQuery)
                 val matchesSender = p.sender.contains(rawQuery, ignoreCase = true)
                 val matchesChannel = channelDisplay.contains(rawQuery, ignoreCase = true) ||
-                    p.channel.contains(rawQuery, ignoreCase = true)
+                    p.channel.contains(rawQuery, ignoreCase = true) ||
+                    p.paymentMethodDetail.contains(rawQuery, ignoreCase = true)
                 matchesAmount || matchesSender || matchesChannel
             }
             matchesFilter && matchesQuery
@@ -143,6 +156,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _smsEnabled.value = enabled
     }
 
+    fun toggleGmailNotification(enabled: Boolean) {
+        prefs.isGmailNotificationEnabled = enabled
+        _gmailNotifEnabled.value = enabled
+    }
+
+    fun forceReconnectListener() {
+        PaymentNotificationListenerService.ensureServiceBound(
+            context = getApplication(),
+            forceToggleComponent = true
+        )
+    }
+
     fun updateShiftHours(startHour: Int, endHour: Int) {
         val safeStart = startHour.coerceIn(0, 23)
         val safeEnd = endHour.coerceIn(0, 23)
@@ -182,9 +207,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun simulateTestPayment() {
         viewModelScope.launch(Dispatchers.IO) {
             val samples = listOf(
-                Triple("com.nequi.MobileApp", "Nequi", "¡Te llegaron $ 45.000 de Carlos Mendoza!"),
+                Triple("com.nequi.MobileApp", "Nequi", "AURI CRUZATE te envió 45.000, lo mejor!"),
                 Triple("com.todo1.mobile", "Bancolombia", "Recibiste una transferencia por $ 80.000 de Laura Gomez"),
-                Triple("com.nequi.negocios", "Bre-B", "Recibiste $ 25.000 por tu llave Bre-B de Andres Ruiz")
+                Triple(
+                    "com.google.android.gm",
+                    "Nequi",
+                    "¡Recibiste plata por Bre-B!\nRecibiste 35.000 de Andres Ruiz el 15 de diciembre de 2026, desde el banco Nubank."
+                )
             )
             val pick = samples.random()
             PaymentIngressProcessor.process(

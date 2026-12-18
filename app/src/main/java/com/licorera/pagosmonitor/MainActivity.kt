@@ -50,6 +50,8 @@ class MainActivity : ComponentActivity() {
                 val chartRange by viewModel.chartRange.collectAsState()
                 val ttsEnabled by viewModel.ttsEnabled.collectAsState()
                 val smsEnabled by viewModel.smsEnabled.collectAsState()
+                val gmailNotifEnabled by viewModel.gmailNotifEnabled.collectAsState()
+                val isListenerConnected by viewModel.isListenerConnected.collectAsState()
                 val shiftConfig by viewModel.shiftConfig.collectAsState()
                 val rawNotifications by viewModel.rawNotifications.collectAsState()
 
@@ -103,9 +105,11 @@ class MainActivity : ComponentActivity() {
                                 stats = stats,
                                 searchQuery = searchQuery,
                                 selectedFilter = selectedFilter,
+                                isListenerConnected = isListenerConnected,
                                 onSearchChange = viewModel::setSearchQuery,
                                 onFilterChange = viewModel::setFilter,
-                                onToggleDispatch = viewModel::toggleDispatch
+                                onToggleDispatch = viewModel::toggleDispatch,
+                                onForceReconnectListener = viewModel::forceReconnectListener
                             )
                             1 -> FinanceScreen(
                                 stats = stats,
@@ -117,10 +121,14 @@ class MainActivity : ComponentActivity() {
                             2 -> SettingsScreen(
                                 ttsEnabled = ttsEnabled,
                                 smsEnabled = smsEnabled,
+                                gmailNotifEnabled = gmailNotifEnabled,
+                                isListenerConnected = isListenerConnected,
                                 shiftConfig = shiftConfig,
                                 rawNotifications = rawNotifications,
                                 onToggleTts = viewModel::toggleTts,
                                 onToggleSms = viewModel::toggleSms,
+                                onToggleGmailNotif = viewModel::toggleGmailNotification,
+                                onForceReconnectListener = viewModel::forceReconnectListener,
                                 onUpdateShiftHours = viewModel::updateShiftHours,
                                 onSimulatePayment = viewModel::simulateTestPayment,
                                 onClearRawLogs = viewModel::clearRawLogs

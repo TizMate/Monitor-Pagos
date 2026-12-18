@@ -17,6 +17,12 @@ interface PaymentDao {
     @Query("SELECT COUNT(*) FROM payments WHERE dedupHash = :hash AND timestampMillis >= :sinceMillis")
     suspend fun countRecentDuplicate(hash: String, sinceMillis: Long): Int
 
+    @Query("SELECT * FROM payments WHERE amount = :amount AND timestampMillis >= :sinceMillis ORDER BY timestampMillis DESC")
+    suspend fun findRecentByAmount(amount: Long, sinceMillis: Long): List<PaymentEntity>
+
+    @Query("UPDATE payments SET sender = :sender, paymentMethodDetail = :detail WHERE id = :id")
+    suspend fun enrichPaymentMetadata(id: Long, sender: String, detail: String)
+
     @Query("UPDATE payments SET isDispatched = :dispatched, dispatchedAtMillis = :dispatchedAt WHERE id = :id")
     suspend fun updateDispatched(id: Long, dispatched: Boolean, dispatchedAt: Long?)
 
@@ -31,4 +37,7 @@ interface PaymentDao {
 
     @Query("DELETE FROM raw_notifications")
     suspend fun clearRawNotifications()
+
+    @Query("DELETE FROM raw_notifications WHERE id NOT IN (SELECT id FROM raw_notifications ORDER BY timestampMillis DESC LIMIT 150)")
+    suspend fun pruneOldRawNotifications()
 }

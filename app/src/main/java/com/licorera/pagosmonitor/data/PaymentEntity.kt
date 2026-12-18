@@ -15,5 +15,6 @@ data class PaymentEntity(
     val timestampMillis: Long,
     val isDispatched: Boolean = false,
     val dispatchedAtMillis: Long? = null,
-    val dedupHash: String
+    val dedupHash: String,
+    val paymentMethodDetail: String = ""
 )
