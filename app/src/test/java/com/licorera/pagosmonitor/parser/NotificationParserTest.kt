@@ -128,6 +128,9 @@ class NotificationParserTest {
     @Test
     fun `cross source sender compatibility matches partial names and rejects distinct payers`() {
         assertTrue(PaymentIngressProcessor.sendersAreCompatible("JUAN CARLOS PEREZ", "Juan Perez"))
+        assertTrue(PaymentIngressProcessor.sendersAreCompatible("MARIA GOMEZ", "María Gómez"))
+        assertTrue(PaymentIngressProcessor.sendersAreCompatible("M*** G***", "María Gómez"))
+        assertTrue(PaymentIngressProcessor.sendersAreCompatible("Mar*** Gom***", "María Gómez"))
         assertTrue(PaymentIngressProcessor.sendersAreCompatible("Sin nombre", "Maria Lopez"))
         assertFalse(PaymentIngressProcessor.sendersAreCompatible("Carlos Mendoza", "Laura Gomez"))
     }

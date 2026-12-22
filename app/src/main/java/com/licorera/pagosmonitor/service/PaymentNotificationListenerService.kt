@@ -88,6 +88,7 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             text = payload.body,
             isSms = false,
             isEmail = isEmailPkg,
+            notificationKey = "${sbn.key}|${sbn.postTime}",
             ttsHelper = if (announceTts) ttsHelper else null
         )
     }
