@@ -16,5 +16,7 @@ data class PaymentEntity(
     val isDispatched: Boolean = false,
     val dispatchedAtMillis: Long? = null,
     val dedupHash: String,
-    val paymentMethodDetail: String = ""
+    val paymentMethodDetail: String = "",
+    val isDeleted: Boolean = false,
+    val deletedAtMillis: Long? = null
 )

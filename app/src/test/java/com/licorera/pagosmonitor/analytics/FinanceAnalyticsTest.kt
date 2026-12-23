@@ -134,4 +134,43 @@ class FinanceAnalyticsTest {
         assertEquals(120_000L, stats.eventRanking[0].totalAmount)
         assertEquals(2, stats.eventRanking[0].paymentCount)
     }
+
+    @Test
+    fun `trash soft-delete excludes record from all stats and restore re-includes it`() {
+        val now = ZonedDateTime.of(2026, 12, 9, 23, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val realPayment = payment(1, 50_000, "Cliente Real", "NEQUI", 2026, 12, 9, 20)
+        val falseInvoice = payment(2, 1_500_000, "Proveedor", "OTRO", 2026, 12, 9, 21)
+            .copy(isDeleted = true, deletedAtMillis = now)
+
+        val statsAfterDelete = FinanceAnalytics.compute(
+            payments = listOf(realPayment, falseInvoice),
+            shiftEvents = listOf(ShiftEventEntity("2026-12-09", "Partido", now)),
+            shiftConfig = config,
+            chartRange = ChartRange.DAYS_7,
+            nowMillis = now,
+            zoneId = zone
+        )
+
+        assertEquals(50_000L, statsAfterDelete.total24h)
+        assertEquals(1, statsAfterDelete.count24h)
+        assertEquals(50_000L, statsAfterDelete.totalAllTime)
+        assertEquals(50_000L, statsAfterDelete.eventRanking[0].totalAmount)
+        assertEquals(1, statsAfterDelete.topSendersMonth.size)
+
+        // Restaurar registro o editar su monto actualiza métricas de inmediato
+        val restoredEdited = falseInvoice.copy(isDeleted = false, deletedAtMillis = null, amount = 70_000L)
+        val statsAfterRestore = FinanceAnalytics.compute(
+            payments = listOf(realPayment, restoredEdited),
+            shiftEvents = listOf(ShiftEventEntity("2026-12-09", "Partido", now)),
+            shiftConfig = config,
+            chartRange = ChartRange.DAYS_7,
+            nowMillis = now,
+            zoneId = zone
+        )
+
+        assertEquals(120_000L, statsAfterRestore.total24h)
+        assertEquals(2, statsAfterRestore.count24h)
+        assertEquals(120_000L, statsAfterRestore.totalAllTime)
+        assertEquals(120_000L, statsAfterRestore.eventRanking[0].totalAmount)
+    }
 }

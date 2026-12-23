@@ -23,11 +23,30 @@ class TtsHelper(context: Context) : TextToSpeech.OnInitListener {
         }
     }
 
-    fun announcePayment(amount: Long, channelName: String) {
+    fun announcePayment(
+        amount: Long,
+        channelName: String,
+        sender: String = "Sin nombre",
+        repeatCount: Int = 1,
+        includeSender: Boolean = false
+    ) {
         if (!isReady) return
         val formatted = NumberFormat.getNumberInstance(Locale("es", "CO")).format(amount)
-        val message = "Llegaron $formatted pesos por $channelName"
-        tts?.speak(message, TextToSpeech.QUEUE_ADD, null, "pago_${System.currentTimeMillis()}")
+        val senderSuffix = if (includeSender && !sender.equals("Sin nombre", ignoreCase = true) && sender.isNotBlank()) {
+            ", de $sender"
+        } else {
+            ""
+        }
+        val message = "Llegaron $formatted pesos por $channelName$senderSuffix"
+        val times = repeatCount.coerceIn(1, 3)
+        val baseId = System.currentTimeMillis()
+
+        for (i in 0 until times) {
+            if (i > 0) {
+                tts?.playSilentUtterance(650L, TextToSpeech.QUEUE_ADD, "pausa_${baseId}_$i")
+            }
+            tts?.speak(message, TextToSpeech.QUEUE_ADD, null, "pago_${baseId}_$i")
+        }
     }
 
     fun shutdown() {

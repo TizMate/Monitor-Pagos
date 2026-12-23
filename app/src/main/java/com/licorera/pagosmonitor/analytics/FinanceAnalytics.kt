@@ -92,13 +92,14 @@ object FinanceAnalytics {
         nowMillis: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault()
     ): FinanceStats {
-        val last24h = payments.filter { it.timestampMillis >= nowMillis - 86_400_000L }
+        val activePayments = payments.filter { !it.isDeleted }
+        val last24h = activePayments.filter { it.timestampMillis >= nowMillis - 86_400_000L }
         val total24h = last24h.sumOf { it.amount }
         val count24h = last24h.size
         val average24h = if (count24h > 0) total24h / count24h else 0L
         val max24h = last24h.maxOfOrNull { it.amount } ?: 0L
 
-        val paymentsByShift: Map<LocalDate, List<PaymentEntity>> = payments.groupBy {
+        val paymentsByShift: Map<LocalDate, List<PaymentEntity>> = activePayments.groupBy {
             BusinessShiftHelper.resolveBusinessDate(it.timestampMillis, shiftConfig, zoneId)
         }
         val eventsByDate: Map<String, String> = shiftEvents.associate { it.businessDate to it.eventName }
@@ -122,7 +123,7 @@ object FinanceAnalytics {
 
         val (peakHours, activeShiftsCount) = buildPeakHours(paymentsByShift, shiftConfig, zoneId)
 
-        val breakdownSource = if (last24h.isNotEmpty()) last24h else payments
+        val breakdownSource = if (last24h.isNotEmpty()) last24h else activePayments
         val breakdownTotal = breakdownSource.sumOf { it.amount }.coerceAtLeast(1L)
         val channelBreakdown = breakdownSource
             .groupBy { PaymentChannel.fromName(it.channel) }
@@ -138,15 +139,15 @@ object FinanceAnalytics {
             .sortedByDescending { it.totalAmount }
 
         val eventRanking = buildEventRanking(paymentsByShift, shiftEvents)
-        val topSendersMonth = buildTopSendersMonth(payments, nowMillis, zoneId)
+        val topSendersMonth = buildTopSendersMonth(activePayments, nowMillis, zoneId)
 
         return FinanceStats(
             total24h = total24h,
             count24h = count24h,
             average24h = average24h,
             max24h = max24h,
-            totalAllTime = payments.sumOf { it.amount },
-            countAllTime = payments.size,
+            totalAllTime = activePayments.sumOf { it.amount },
+            countAllTime = activePayments.size,
             currentShiftDateIso = currentShiftIso,
             currentShiftLabel = BusinessShiftHelper.formatFull(currentShiftDate),
             currentShiftEventName = eventsByDate[currentShiftIso],

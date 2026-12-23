@@ -1,19 +1,17 @@
 package com.licorera.pagosmonitor.ui.screens
 
 import android.Manifest
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,27 +19,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,9 +54,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.licorera.pagosmonitor.analytics.BusinessShiftHelper
 import com.licorera.pagosmonitor.analytics.ShiftConfig
 import com.licorera.pagosmonitor.data.RawNotificationEntity
+import com.licorera.pagosmonitor.parser.NotificationClassification
+import com.licorera.pagosmonitor.parser.NotificationParser
 import com.licorera.pagosmonitor.service.PaymentNotificationListenerService
+import com.licorera.pagosmonitor.ui.NotificationSettingsState
 import com.licorera.pagosmonitor.ui.formatTimeOnly
 import com.licorera.pagosmonitor.ui.theme.AccentAmber
+import com.licorera.pagosmonitor.ui.theme.AccentBlue
 import com.licorera.pagosmonitor.ui.theme.AccentGreen
 import com.licorera.pagosmonitor.ui.theme.AccentRed
 import com.licorera.pagosmonitor.ui.theme.ActionGreenBg
@@ -77,15 +70,27 @@ import com.licorera.pagosmonitor.ui.theme.SurfaceElevated
 import com.licorera.pagosmonitor.ui.theme.TextPrimary
 import com.licorera.pagosmonitor.ui.theme.TextSecondary
 
+private enum class RawLogFilter(val label: String) {
+    DISCARDED_EMAILS("Correos descartados"),
+    OUTGOING_INVOICES("Egresos / Facturas"),
+    NON_TRANSACTIONS("No transacción"),
+    ALL("Todos"),
+    INCOME_OK("Ingresos OK")
+}
+
 @Composable
 fun SettingsScreen(
-    ttsEnabled: Boolean,
-    smsEnabled: Boolean,
-    gmailNotifEnabled: Boolean,
+    notifSettings: NotificationSettingsState,
     isListenerConnected: Boolean,
     shiftConfig: ShiftConfig,
     rawNotifications: List<RawNotificationEntity>,
     onToggleTts: (Boolean) -> Unit,
+    onSetTtsRepeatCount: (Int) -> Unit,
+    onToggleTtsAnnounceSender: (Boolean) -> Unit,
+    onSetTtsMinAmount: (Long) -> Unit,
+    onToggleDnd: (Boolean) -> Unit,
+    onUpdateDndHours: (startHour: Int, endHour: Int) -> Unit,
+    onSetDuplicateAlertMinutes: (Int) -> Unit,
     onToggleSms: (Boolean) -> Unit,
     onToggleGmailNotif: (Boolean) -> Unit,
     onForceReconnectListener: () -> Unit,
@@ -96,6 +101,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var refreshTick by remember { mutableIntStateOf(0) }
+    var rawFilter by remember { mutableStateOf(RawLogFilter.DISCARDED_EMAILS) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -122,6 +128,23 @@ fun SettingsScreen(
             PackageManager.PERMISSION_GRANTED
     }
 
+    val filteredRawNotifications = remember(rawNotifications, rawFilter) {
+        rawNotifications.filter { raw ->
+            when (rawFilter) {
+                RawLogFilter.DISCARDED_EMAILS ->
+                    NotificationParser.isEmailSource(raw.packageName) && !raw.parsedAsPayment
+                RawLogFilter.OUTGOING_INVOICES ->
+                    raw.classification == NotificationClassification.OUTGOING_OR_INVOICE.name
+                RawLogFilter.NON_TRANSACTIONS ->
+                    !raw.parsedAsPayment && raw.classification == NotificationClassification.NON_TRANSACTION.name
+                RawLogFilter.INCOME_OK ->
+                    raw.parsedAsPayment
+                RawLogFilter.ALL ->
+                    true
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -137,7 +160,7 @@ fun SettingsScreen(
             fontWeight = FontWeight.Bold
         )
 
-        // Permisos críticos
+        // 1. Permisos del Sistema
         Card(
             colors = CardDefaults.cardColors(containerColor = SurfaceDark),
             shape = RoundedCornerShape(14.dp)
@@ -211,7 +234,155 @@ fun SettingsScreen(
             }
         }
 
-        // Configuración de Jornada Nocturna
+        // 2. Personalización de Voz (TTS), No Molestar y Alertas
+        Card(
+            colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Notificaciones y Aviso por Voz", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+
+                SettingSwitchRow(
+                    title = "Aviso por voz (TTS)",
+                    subtitle = "Anuncia en voz alta cuando entra un pago recibido",
+                    checked = notifSettings.ttsEnabled,
+                    onCheckedChange = onToggleTts
+                )
+
+                if (notifSettings.ttsEnabled) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Repeticiones del anuncio por pago", color = TextPrimary, fontSize = 14.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(1 to "1 vez", 2 to "2 veces", 3 to "3 veces").forEach { (count, label) ->
+                                FilterChip(
+                                    selected = notifSettings.ttsRepeatCount == count,
+                                    onClick = { onSetTtsRepeatCount(count) },
+                                    label = { Text(label, fontSize = 13.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = ActionGreenBg,
+                                        selectedLabelColor = Color.White,
+                                        containerColor = SurfaceElevated,
+                                        labelColor = TextSecondary
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    SettingSwitchRow(
+                        title = "Mencionar nombre del pagador",
+                        subtitle = "Lee también quién envió el pago si aparece en la notificación",
+                        checked = notifSettings.ttsAnnounceSender,
+                        onCheckedChange = onToggleTtsAnnounceSender
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Monto mínimo para anunciar por voz", color = TextPrimary, fontSize = 14.sp)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                0L to "Todos",
+                                5_000L to "$5.000+",
+                                10_000L to "$10.000+",
+                                50_000L to "$50.000+"
+                            ).forEach { (minAmt, label) ->
+                                FilterChip(
+                                    selected = notifSettings.ttsMinAmount == minAmt,
+                                    onClick = { onSetTtsMinAmount(minAmt) },
+                                    label = { Text(label, fontSize = 13.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = ActionGreenBg,
+                                        selectedLabelColor = Color.White,
+                                        containerColor = SurfaceElevated,
+                                        labelColor = TextSecondary
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = SurfaceElevated)
+
+                // Horario de No Molestar
+                SettingSwitchRow(
+                    title = "Horario de No Molestar",
+                    subtitle = "Silencia la voz durante el descanso (sigue guardando los pagos)",
+                    checked = notifSettings.dndEnabled,
+                    onCheckedChange = onToggleDnd
+                )
+
+                if (notifSettings.dndEnabled) {
+                    HourSelectorRow(
+                        label = "Inicio No Molestar",
+                        hour = notifSettings.dndStartHour,
+                        onDecrement = {
+                            onUpdateDndHours((notifSettings.dndStartHour + 23) % 24, notifSettings.dndEndHour)
+                        },
+                        onIncrement = {
+                            onUpdateDndHours((notifSettings.dndStartHour + 1) % 24, notifSettings.dndEndHour)
+                        }
+                    )
+                    HourSelectorRow(
+                        label = "Fin No Molestar",
+                        hour = notifSettings.dndEndHour,
+                        onDecrement = {
+                            onUpdateDndHours(notifSettings.dndStartHour, (notifSettings.dndEndHour + 23) % 24)
+                        },
+                        onIncrement = {
+                            onUpdateDndHours(notifSettings.dndStartHour, (notifSettings.dndEndHour + 1) % 24)
+                        }
+                    )
+                }
+
+                HorizontalDivider(color = SurfaceElevated)
+
+                // Ventana configurable de alerta de monto repetido
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Alerta de \"Monto repetido reciente\"", color = TextPrimary, fontSize = 14.sp)
+                    Text(
+                        text = "Tiempo para avisar en el Monitor si llegan dos pagos del mismo valor",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1, 2, 5, 10).forEach { mins ->
+                            FilterChip(
+                                selected = notifSettings.duplicateAlertMinutes == mins,
+                                onClick = { onSetDuplicateAlertMinutes(mins) },
+                                label = { Text("$mins min", fontSize = 13.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ActionGreenBg,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = SurfaceElevated,
+                                    labelColor = TextSecondary
+                                )
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = SurfaceElevated)
+
+                SettingSwitchRow(
+                    title = "Capturar notificaciones de Gmail",
+                    subtitle = "Filtra ingresos bancarios y descarta facturas o compras del negocio",
+                    checked = notifSettings.gmailNotifEnabled,
+                    onCheckedChange = onToggleGmailNotif
+                )
+
+                SettingSwitchRow(
+                    title = "Capturar SMS bancarios",
+                    subtitle = "Útil para alertas SMS de Nequi Negocios o bancos",
+                    checked = notifSettings.smsEnabled,
+                    onCheckedChange = onToggleSms
+                )
+            }
+        }
+
+        // 3. Configuración de Jornada Nocturna
         Card(
             colors = CardDefaults.cardColors(containerColor = SurfaceDark),
             shape = RoundedCornerShape(14.dp)
@@ -252,53 +423,7 @@ fun SettingsScreen(
             }
         }
 
-        // Preferencias de operación
-        Card(
-            colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Alertas y Captura", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Aviso por voz (TTS)", color = TextPrimary, fontSize = 15.sp)
-                        Text("Lee en voz alta el monto cuando entra un pago", color = TextSecondary, fontSize = 13.sp)
-                    }
-                    Switch(checked = ttsEnabled, onCheckedChange = onToggleTts)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Capturar notificaciones de Gmail", color = TextPrimary, fontSize = 15.sp)
-                        Text("Lee avisos bancarios que llegan a la app de Gmail", color = TextSecondary, fontSize = 13.sp)
-                    }
-                    Switch(checked = gmailNotifEnabled, onCheckedChange = onToggleGmailNotif)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Capturar SMS bancarios", color = TextPrimary, fontSize = 15.sp)
-                        Text("Útil para alertas SMS de Nequi Negocios o bancos", color = TextSecondary, fontSize = 13.sp)
-                    }
-                    Switch(checked = smsEnabled, onCheckedChange = onToggleSms)
-                }
-            }
-        }
-
-        // Herramienta de prueba (sin exportar CSV)
+        // Herramienta de prueba
         Button(
             onClick = onSimulatePayment,
             modifier = Modifier
@@ -310,7 +435,7 @@ fun SettingsScreen(
             Text("Simular pago de prueba", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
         }
 
-        // Registro crudo para calibrar formatos reales
+        // 4. Filtro dedicado de Correos Descartados / Egresos / Registro Crudo
         Card(
             colors = CardDefaults.cardColors(containerColor = SurfaceDark),
             shape = RoundedCornerShape(14.dp)
@@ -322,10 +447,11 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Registro Crudo (${rawNotifications.size})",
+                        text = "Correos Descartados y Registro (${filteredRawNotifications.size})",
                         color = TextPrimary,
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
                     )
                     if (rawNotifications.isNotEmpty()) {
                         TextButton(onClick = onClearRawLogs) {
@@ -334,57 +460,125 @@ fun SettingsScreen(
                     }
                 }
                 Text(
-                    text = "Muestra las últimas notificaciones bancarias recibidas para verificar o ajustar los parsers.",
+                    text = "Consulta facturas, pagos enviados o correos no transaccionales descartados sin que afecten el Monitor ni Finanzas.",
                     color = TextSecondary,
                     fontSize = 12.sp
                 )
+
                 Spacer(modifier = Modifier.height(8.dp))
 
-                if (rawNotifications.isEmpty()) {
-                    Text("Aún no se han capturado notificaciones.", color = TextSecondary, fontSize = 12.sp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    RawLogFilter.entries.forEach { filterOption ->
+                        FilterChip(
+                            selected = rawFilter == filterOption,
+                            onClick = { rawFilter = filterOption },
+                            label = { Text(filterOption.label, fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ActionGreenBg,
+                                selectedLabelColor = Color.White,
+                                containerColor = SurfaceElevated,
+                                labelColor = TextSecondary
+                            )
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (filteredRawNotifications.isEmpty()) {
+                    Text(
+                        text = "No hay elementos para el filtro \"${rawFilter.label}\".",
+                        color = TextSecondary,
+                        fontSize = 13.sp
+                    )
                 } else {
-                    rawNotifications.take(20).forEach { raw ->
+                    filteredRawNotifications.take(35).forEach { raw ->
+                        val (badgeText, badgeColor) = when {
+                            raw.packageName.startsWith("ALERTA:") ||
+                                raw.classification == NotificationClassification.SYSTEM_ALERT.name ->
+                                "OCULTA SO" to AccentRed
+                            raw.packageName.startsWith("BLOQUEADO:") ->
+                                "BLOQUEADO" to AccentRed
+                            raw.parsedAsPayment ||
+                                raw.classification == NotificationClassification.INCOME.name ->
+                                "INGRESO OK" to AccentGreen
+                            raw.classification == NotificationClassification.OUTGOING_OR_INVOICE.name ->
+                                "EGRESO / FACTURA" to AccentRed
+                            else ->
+                                "NO TRANSACCIÓN" to AccentAmber
+                        }
+
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
                                 .background(SurfaceElevated, RoundedCornerShape(8.dp))
-                                .padding(8.dp)
+                                .padding(10.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(raw.packageName, color = TextSecondary, fontSize = 10.sp)
-                                val isBlocked = raw.packageName.startsWith("BLOQUEADO:") ||
-                                    raw.packageName.startsWith("ALERTA:")
                                 Text(
-                                    text = "${formatTimeOnly(raw.timestampMillis)} · ${
-                                        when {
-                                            raw.packageName.startsWith("ALERTA:") -> "OCULTA SO"
-                                            isBlocked -> "BLOQUEADO"
-                                            raw.parsedAsPayment -> "OK"
-                                            else -> "Ignorada"
-                                        }
-                                    }",
-                                    color = when {
-                                        isBlocked -> AccentRed
-                                        raw.parsedAsPayment -> AccentGreen
-                                        else -> AccentAmber
+                                    text = if (NotificationParser.isEmailSource(raw.packageName)) {
+                                        "Correo (${raw.packageName})"
+                                    } else {
+                                        raw.packageName
                                     },
-                                    fontSize = 10.sp,
+                                    color = AccentBlue,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "${formatTimeOnly(raw.timestampMillis)} · $badgeText",
+                                    color = badgeColor,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
-                            if (raw.title.isNotBlank()) {
-                                Text(raw.title, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            if (raw.discardReason.isNotBlank() && !raw.parsedAsPayment) {
+                                Text(
+                                    text = "Motivo: ${raw.discardReason}",
+                                    color = badgeColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
-                            Text(raw.text, color = TextPrimary, fontSize = 12.sp)
+                            if (raw.title.isNotBlank()) {
+                                Text(raw.title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(raw.text, color = TextSecondary, fontSize = 12.sp)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = TextSecondary, fontSize = 12.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

@@ -10,5 +10,7 @@ data class RawNotificationEntity(
     val title: String,
     val text: String,
     val timestampMillis: Long,
-    val parsedAsPayment: Boolean
+    val parsedAsPayment: Boolean,
+    val classification: String = "NON_TRANSACTION",
+    val discardReason: String = ""
 )

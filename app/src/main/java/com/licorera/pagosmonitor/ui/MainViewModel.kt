@@ -30,6 +30,19 @@ enum class PaymentFilter(val label: String) {
     DISPATCHED("Despachados")
 }
 
+data class NotificationSettingsState(
+    val ttsEnabled: Boolean = true,
+    val ttsRepeatCount: Int = 1,
+    val ttsAnnounceSender: Boolean = false,
+    val ttsMinAmount: Long = 0L,
+    val dndEnabled: Boolean = false,
+    val dndStartHour: Int = PreferencesManager.DEFAULT_DND_START_HOUR,
+    val dndEndHour: Int = PreferencesManager.DEFAULT_DND_END_HOUR,
+    val duplicateAlertMinutes: Int = PreferencesManager.DEFAULT_DUPLICATE_ALERT_MINUTES,
+    val smsEnabled: Boolean = true,
+    val gmailNotifEnabled: Boolean = true
+)
+
 data class PaymentUiItem(
     val entity: PaymentEntity,
     val isRecentDuplicateAmount: Boolean
@@ -52,19 +65,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _chartRange = MutableStateFlow(ChartRange.DAYS_7)
     val chartRange: StateFlow<ChartRange> = _chartRange
 
-    private val _ttsEnabled = MutableStateFlow(prefs.isTtsEnabled)
-    val ttsEnabled: StateFlow<Boolean> = _ttsEnabled
-
-    private val _smsEnabled = MutableStateFlow(prefs.isSmsEnabled)
-    val smsEnabled: StateFlow<Boolean> = _smsEnabled
-
     private val _shiftConfig = MutableStateFlow(
         ShiftConfig(startHour = prefs.shiftStartHour, endHour = prefs.shiftEndHour)
     )
     val shiftConfig: StateFlow<ShiftConfig> = _shiftConfig
 
-    private val _gmailNotifEnabled = MutableStateFlow(prefs.isGmailNotificationEnabled)
-    val gmailNotifEnabled: StateFlow<Boolean> = _gmailNotifEnabled
+    private val _notifSettings = MutableStateFlow(loadNotificationSettings())
+    val notifSettings: StateFlow<NotificationSettingsState> = _notifSettings
 
     val isListenerConnected: StateFlow<Boolean> = PaymentNotificationListenerService.isListenerConnected
 
@@ -74,7 +81,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private val allPayments = dao.observeAllPayments()
+    private fun loadNotificationSettings(): NotificationSettingsState {
+        return NotificationSettingsState(
+            ttsEnabled = prefs.isTtsEnabled,
+            ttsRepeatCount = prefs.ttsRepeatCount,
+            ttsAnnounceSender = prefs.ttsAnnounceSender,
+            ttsMinAmount = prefs.ttsMinAmount,
+            dndEnabled = prefs.isDndEnabled,
+            dndStartHour = prefs.dndStartHour,
+            dndEndHour = prefs.dndEndHour,
+            duplicateAlertMinutes = prefs.duplicateAlertMinutes,
+            smsEnabled = prefs.isSmsEnabled,
+            gmailNotifEnabled = prefs.isGmailNotificationEnabled
+        )
+    }
+
+    // Solo pagos activos (isDeleted = 0): alimenta tanto Monitor como Finanzas
+    private val activePayments = dao.observeActivePayments()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Papelera (isDeleted = 1)
+    val deletedPayments: StateFlow<List<PaymentEntity>> = dao.observeDeletedPayments()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val allShiftEvents = shiftEventDao.observeAllShiftEvents()
@@ -84,11 +111,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filteredPayments: StateFlow<List<PaymentUiItem>> = combine(
-        allPayments,
+        activePayments,
         _searchQuery,
-        _selectedFilter
-    ) { payments, query, filter ->
-        val duplicateIds = findRecentDuplicateAmountIds(payments)
+        _selectedFilter,
+        _notifSettings
+    ) { payments, query, filter, settings ->
+        val duplicateIds = findRecentDuplicateAmountIds(payments, settings.duplicateAlertMinutes)
         val rawQuery = query.trim()
         val numericQuery = rawQuery.replace(".", "").replace(",", "").replace("$", "").trim()
 
@@ -121,7 +149,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val financeStats: StateFlow<FinanceStats> = combine(
-        allPayments,
+        activePayments,
         allShiftEvents,
         _shiftConfig,
         _chartRange
@@ -148,17 +176,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleTts(enabled: Boolean) {
         prefs.isTtsEnabled = enabled
-        _ttsEnabled.value = enabled
+        _notifSettings.value = loadNotificationSettings()
+    }
+
+    fun setTtsRepeatCount(count: Int) {
+        prefs.ttsRepeatCount = count.coerceIn(1, 3)
+        _notifSettings.value = loadNotificationSettings()
+    }
+
+    fun toggleTtsAnnounceSender(enabled: Boolean) {
+        prefs.ttsAnnounceSender = enabled
+        _notifSettings.value = loadNotificationSettings()
+    }
+
+    fun setTtsMinAmount(minAmount: Long) {
+        prefs.ttsMinAmount = minAmount.coerceAtLeast(0L)
+        _notifSettings.value = loadNotificationSettings()
+    }
+
+    fun toggleDnd(enabled: Boolean) {
+        prefs.isDndEnabled = enabled
+        _notifSettings.value = loadNotificationSettings()
+    }
+
+    fun updateDndHours(startHour: Int, endHour: Int) {
+        prefs.dndStartHour = startHour.coerceIn(0, 23)
+        prefs.dndEndHour = endHour.coerceIn(0, 23)
+        _notifSettings.value = loadNotificationSettings()
+    }
+
+    fun setDuplicateAlertMinutes(minutes: Int) {
+        prefs.duplicateAlertMinutes = minutes.coerceIn(1, 15)
+        _notifSettings.value = loadNotificationSettings()
     }
 
     fun toggleSms(enabled: Boolean) {
         prefs.isSmsEnabled = enabled
-        _smsEnabled.value = enabled
+        _notifSettings.value = loadNotificationSettings()
     }
 
     fun toggleGmailNotification(enabled: Boolean) {
         prefs.isGmailNotificationEnabled = enabled
-        _gmailNotifEnabled.value = enabled
+        _notifSettings.value = loadNotificationSettings()
     }
 
     fun forceReconnectListener() {
@@ -204,6 +263,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun editPayment(
+        id: Long,
+        amount: Long,
+        sender: String,
+        channel: PaymentChannel,
+        detail: String
+    ) {
+        if (amount <= 0L) return
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.updatePaymentDetails(
+                id = id,
+                amount = amount,
+                sender = sender.trim().ifBlank { "Sin nombre" },
+                channel = channel.name,
+                detail = detail.trim()
+            )
+        }
+    }
+
+    fun moveToTrash(payment: PaymentEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.softDeletePayment(
+                id = payment.id,
+                deletedAtMillis = System.currentTimeMillis()
+            )
+        }
+    }
+
+    fun restoreFromTrash(payment: PaymentEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.restorePayment(payment.id)
+        }
+    }
+
+    fun deletePermanently(payment: PaymentEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.hardDeletePayment(payment.id)
+        }
+    }
+
+    fun emptyTrash() {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.emptyTrash()
+        }
+    }
+
     fun simulateTestPayment() {
         viewModelScope.launch(Dispatchers.IO) {
             val samples = listOf(
@@ -212,7 +317,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 Triple(
                     "com.google.android.gm",
                     "Nequi",
-                    "¡Recibiste plata por Bre-B!\nRecibiste 35.000 de Andres Ruiz el 15 de diciembre de 2026, desde el banco Nubank."
+                    "¡Recibiste plata por Bre-B!\nRecibiste 35.000 de Andres Ruiz el 22 de diciembre de 2026, desde el banco Nubank."
                 )
             )
             val pick = samples.random()
@@ -233,8 +338,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun findRecentDuplicateAmountIds(payments: List<PaymentEntity>): Set<Long> {
-        val twoMinutesMillis = 120_000L
+    private fun findRecentDuplicateAmountIds(
+        payments: List<PaymentEntity>,
+        windowMinutes: Int
+    ): Set<Long> {
+        val windowMillis = windowMinutes.coerceAtLeast(1) * 60_000L
         val flagged = mutableSetOf<Long>()
         val byAmount = payments.groupBy { it.amount }
         for ((_, list) in byAmount) {
@@ -242,7 +350,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             for (i in 0 until list.size - 1) {
                 val newer = list[i]
                 val older = list[i + 1]
-                if (newer.timestampMillis - older.timestampMillis <= twoMinutesMillis) {
+                if (newer.timestampMillis - older.timestampMillis <= windowMillis) {
                     flagged.add(newer.id)
                     flagged.add(older.id)
                 }

@@ -167,4 +167,42 @@ class NotificationParserTest {
         assertEquals(PaymentChannel.BRE_B, parsed.channel)
         assertEquals("Bancolombia", parsed.paymentMethodDetail)
     }
+
+    @Test
+    fun `rejects supplier invoices and outgoing business bill payments as OUTGOING_OR_INVOICE`() {
+        val electronicInvoice = NotificationParser.classify(
+            packageName = "com.google.android.gm",
+            title = "Bavaria S.A. - Facturación Electrónica",
+            text = "Recibiste una factura electrónica por valor de $ 1.500.000. Adjuntamos documento electrónico."
+        )
+        assertEquals(NotificationClassification.OUTGOING_OR_INVOICE, electronicInvoice.classification)
+        assertNull(electronicInvoice.parsedPayment)
+
+        val supplierPaymentReceipt = NotificationParser.classify(
+            packageName = "com.google.android.gm",
+            title = "Confirmación de pago",
+            text = "¡Gracias! Hemos recibido tu pago por $ 1.500.000 correspondiente al pedido de licores."
+        )
+        assertEquals(NotificationClassification.OUTGOING_OR_INVOICE, supplierPaymentReceipt.classification)
+        assertNull(supplierPaymentReceipt.parsedPayment)
+
+        val psePurchase = NotificationParser.classify(
+            packageName = "com.google.android.gm",
+            title = "PSE - Transacción aprobada",
+            text = "Realizaste un pago por $ 1.500.000 desde tu cuenta Bancolombia a Distribuidora Costa."
+        )
+        assertEquals(NotificationClassification.OUTGOING_OR_INVOICE, psePurchase.classification)
+        assertNull(psePurchase.parsedPayment)
+    }
+
+    @Test
+    fun `classifies unrelated or informational emails as NON_TRANSACTION`() {
+        val newsletter = NotificationParser.classify(
+            packageName = "com.google.android.gm",
+            title = "Nequi Novedades",
+            text = "Conoce los nuevos beneficios de tu tarjeta Nequi para este mes."
+        )
+        assertEquals(NotificationClassification.NON_TRANSACTION, newsletter.classification)
+        assertNull(newsletter.parsedPayment)
+    }
 }

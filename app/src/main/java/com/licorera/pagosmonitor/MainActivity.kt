@@ -44,13 +44,12 @@ class MainActivity : ComponentActivity() {
                 var currentTab by remember { mutableIntStateOf(0) }
 
                 val payments by viewModel.filteredPayments.collectAsState()
+                val deletedPayments by viewModel.deletedPayments.collectAsState()
                 val stats by viewModel.financeStats.collectAsState()
                 val searchQuery by viewModel.searchQuery.collectAsState()
                 val selectedFilter by viewModel.selectedFilter.collectAsState()
                 val chartRange by viewModel.chartRange.collectAsState()
-                val ttsEnabled by viewModel.ttsEnabled.collectAsState()
-                val smsEnabled by viewModel.smsEnabled.collectAsState()
-                val gmailNotifEnabled by viewModel.gmailNotifEnabled.collectAsState()
+                val notifSettings by viewModel.notifSettings.collectAsState()
                 val isListenerConnected by viewModel.isListenerConnected.collectAsState()
                 val shiftConfig by viewModel.shiftConfig.collectAsState()
                 val rawNotifications by viewModel.rawNotifications.collectAsState()
@@ -102,6 +101,7 @@ class MainActivity : ComponentActivity() {
                         when (currentTab) {
                             0 -> LiveMonitorScreen(
                                 payments = payments,
+                                deletedPayments = deletedPayments,
                                 stats = stats,
                                 searchQuery = searchQuery,
                                 selectedFilter = selectedFilter,
@@ -109,6 +109,11 @@ class MainActivity : ComponentActivity() {
                                 onSearchChange = viewModel::setSearchQuery,
                                 onFilterChange = viewModel::setFilter,
                                 onToggleDispatch = viewModel::toggleDispatch,
+                                onEditPayment = viewModel::editPayment,
+                                onMoveToTrash = viewModel::moveToTrash,
+                                onRestoreFromTrash = viewModel::restoreFromTrash,
+                                onDeletePermanently = viewModel::deletePermanently,
+                                onEmptyTrash = viewModel::emptyTrash,
                                 onForceReconnectListener = viewModel::forceReconnectListener
                             )
                             1 -> FinanceScreen(
@@ -119,13 +124,17 @@ class MainActivity : ComponentActivity() {
                                 onSaveShiftEvent = viewModel::saveShiftEvent
                             )
                             2 -> SettingsScreen(
-                                ttsEnabled = ttsEnabled,
-                                smsEnabled = smsEnabled,
-                                gmailNotifEnabled = gmailNotifEnabled,
+                                notifSettings = notifSettings,
                                 isListenerConnected = isListenerConnected,
                                 shiftConfig = shiftConfig,
                                 rawNotifications = rawNotifications,
                                 onToggleTts = viewModel::toggleTts,
+                                onSetTtsRepeatCount = viewModel::setTtsRepeatCount,
+                                onToggleTtsAnnounceSender = viewModel::toggleTtsAnnounceSender,
+                                onSetTtsMinAmount = viewModel::setTtsMinAmount,
+                                onToggleDnd = viewModel::toggleDnd,
+                                onUpdateDndHours = viewModel::updateDndHours,
+                                onSetDuplicateAlertMinutes = viewModel::setDuplicateAlertMinutes,
                                 onToggleSms = viewModel::toggleSms,
                                 onToggleGmailNotif = viewModel::toggleGmailNotification,
                                 onForceReconnectListener = viewModel::forceReconnectListener,
